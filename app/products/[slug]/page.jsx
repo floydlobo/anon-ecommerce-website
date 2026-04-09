@@ -31,6 +31,13 @@ export default async function ProductPage({ params }) {
             height={720}
             priority
           />
+          <div className="detail-gallery">
+            {(product.gallery || [product.image]).map((image) => (
+              <div key={image} className="detail-gallery-thumb">
+                <Image src={image} alt={product.name} width={180} height={180} />
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="detail-copy">
@@ -65,6 +72,23 @@ export default async function ProductPage({ params }) {
                 <li key={feature}>{feature}</li>
               ))}
             </ul>
+          </div>
+
+          <div className="detail-story-grid">
+            <article>
+              <strong>Frame story</strong>
+              <p>{product.summary}</p>
+            </article>
+            <article>
+              <strong>Best for</strong>
+              <p>
+                {product.category === "Sunglasses"
+                  ? "Travel, outdoor wear, and bright-day styling."
+                  : product.category === "Contact Lenses"
+                    ? "Repeat wearers who want convenient day-to-day vision support."
+                    : "Daily prescription wear with a more premium in-store feel."}
+              </p>
+            </article>
           </div>
 
           <div className="hero-actions">
@@ -116,6 +140,25 @@ export default async function ProductPage({ params }) {
           </div>
         </div>
       ) : null}
+
+      <div className="container detail-banner">
+        <div className="detail-banner-copy">
+          <p className="eyebrow">Store promise</p>
+          <h2>Need help choosing lenses or finding the right fit?</h2>
+          <p>
+            Pair product discovery with store assistance, pickup coordination,
+            and guided selection for a more complete optical shopping journey.
+          </p>
+        </div>
+        <div className="hero-actions">
+          <Link href="/shop" className="secondary-button">
+            Continue browsing
+          </Link>
+          <Link href="/cart" className="primary-button">
+            Review cart
+          </Link>
+        </div>
+      </div>
     </main>
   );
 }

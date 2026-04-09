@@ -3,6 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { categoryDefinitions, syncCatalog } from "../lib/store-data";
 
 const offers = [
   ["Frames Event", "Up to 25% off premium frames this weekend", "warm"],
@@ -18,9 +19,40 @@ const serviceHighlights = [
 ];
 
 const showcaseTiles = [
-  ["/assets/images/banner-1.jpg", "Designer eyewear", "Brand-first optical curation for premium shoppers."],
-  ["/assets/images/banner-2.jpg", "Lens and reader essentials", "Daily wear, reader comfort, and contact-lens support in one storefront."],
-  ["/assets/images/banner-3.jpg", "Sunwear stories", "Travel-ready sunglasses and fashion-led picks for brighter days."]
+  ["/assets/images/gkb/NewArrivalBanner_desk_112025.webp", "New-season eyewear", "Fresh arrivals and premium frame stories pulled into the storefront."],
+  ["/assets/images/gkb/GKB-HomePage-Desktop-Banner-1.webp", "Optical destination", "Hero-led browsing for sunglasses, eyeglasses, and lens essentials."],
+  ["/assets/images/gkb/Acuvue-Banner.webp", "Contact lens essentials", "A stronger lens category with clearer merchandising and image support."]
+];
+
+const trustBadges = [
+  "/assets/images/gkb/GKB-TRUST-BADGES-02.png",
+  "/assets/images/gkb/GKB-TRUST-BADGES-03.png",
+  "/assets/images/gkb/GKB-TRUST-BADGES-04.png",
+  "/assets/images/gkb/GKB-TRUST-BADGES-05.png"
+];
+
+const serviceCards = [
+  [
+    "/assets/images/gkb/new_try_on_bg.webp",
+    "Virtual try-on",
+    "Preview selected frames before visiting the store or placing an order."
+  ],
+  [
+    "/assets/images/gkb/new_home_service_bg.webp",
+    "Home service",
+    "Bring a shortlist of frames closer to the customer with assisted fittings."
+  ],
+  [
+    "/assets/images/gkb/new_find_store_bg.webp",
+    "Store guidance",
+    "Help customers discover fitting, eye-test, and pickup support nearby."
+  ]
+];
+
+const brandSpotlights = [
+  ["/assets/images/gkb/Spotlight_BE_frame.webp", "Burberry optical", "Luxury optical silhouettes with polished metal and acetate finishes."],
+  ["/assets/images/gkb/Spotlight_PR_Sun.webp", "Prada sunwear", "Statement-led sunglasses for fashion-forward customers and premium gifting."],
+  ["/assets/images/gkb/Spotlight_MK_frame.webp", "Michael Kors", "Everyday designer eyewear with approachable premium styling."]
 ];
 
 export function StorefrontApp({ initialProducts, siteConfig }) {
@@ -33,24 +65,81 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
   const [activePanel, setActivePanel] = useState("");
   const [quickViewId, setQuickViewId] = useState("");
   const [message, setMessage] = useState("");
+  const [storageReady, setStorageReady] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
 
   useEffect(() => {
-    try {
-      setProducts(JSON.parse(localStorage.getItem("catalog") || "null") || initialProducts);
-      setWishlist(JSON.parse(localStorage.getItem("wishlist") || "[]"));
-      setCart(JSON.parse(localStorage.getItem("cart") || "[]"));
-      setOrders(JSON.parse(localStorage.getItem("orders") || "[]"));
-    } catch {}
+    async function loadStorefront() {
+      try {
+        const [catalogResponse, ordersResponse] = await Promise.all([
+          fetch("/api/catalog", { cache: "no-store" }),
+          fetch("/api/orders", { cache: "no-store" })
+        ]);
+
+        if (catalogResponse.ok) {
+          const { catalog } = await catalogResponse.json();
+          setProducts(syncCatalog(catalog || initialProducts));
+        } else {
+          const savedCatalog = JSON.parse(localStorage.getItem("catalog") || "null");
+          setProducts(syncCatalog(savedCatalog || initialProducts));
+        }
+
+        if (ordersResponse.ok) {
+          const { orders } = await ordersResponse.json();
+          setOrders(orders || []);
+          localStorage.setItem("orders", JSON.stringify(orders || []));
+        } else {
+          setOrders(JSON.parse(localStorage.getItem("orders") || "[]"));
+        }
+
+        setWishlist(JSON.parse(localStorage.getItem("wishlist") || "[]"));
+        setCart(JSON.parse(localStorage.getItem("cart") || "[]"));
+      } catch {
+        try {
+          const savedCatalog = JSON.parse(localStorage.getItem("catalog") || "null");
+          setProducts(syncCatalog(savedCatalog || initialProducts));
+          setWishlist(JSON.parse(localStorage.getItem("wishlist") || "[]"));
+          setCart(JSON.parse(localStorage.getItem("cart") || "[]"));
+          setOrders(JSON.parse(localStorage.getItem("orders") || "[]"));
+        } catch {}
+      }
+
+      setStorageReady(true);
+    }
+
+    loadStorefront();
   }, [initialProducts]);
 
-  useEffect(() => localStorage.setItem("catalog", JSON.stringify(products)), [products]);
-  useEffect(() => localStorage.setItem("wishlist", JSON.stringify(wishlist)), [wishlist]);
-  useEffect(() => localStorage.setItem("cart", JSON.stringify(cart)), [cart]);
-  useEffect(() => localStorage.setItem("orders", JSON.stringify(orders)), [orders]);
+  useEffect(() => {
+    if (storageReady) localStorage.setItem("catalog", JSON.stringify(products));
+  }, [products, storageReady]);
+
+  useEffect(() => {
+    if (storageReady) localStorage.setItem("wishlist", JSON.stringify(wishlist));
+  }, [wishlist, storageReady]);
+
+  useEffect(() => {
+    if (storageReady) localStorage.setItem("cart", JSON.stringify(cart));
+  }, [cart, storageReady]);
+
+  useEffect(() => {
+    if (storageReady) localStorage.setItem("orders", JSON.stringify(orders));
+  }, [orders, storageReady]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [activePanel]);
 
   const categories = ["All", ...new Set(products.map((product) => product.category))];
   const featuredBrands = [...new Set(products.map((product) => product.brand))].slice(0, 8);
   const editorialPicks = products.slice(0, 3);
+  const categoryShowcase = categoryDefinitions
+    .map((categoryDef) => ({
+      ...categoryDef,
+      products: products.filter((product) => product.category === categoryDef.name).slice(0, 3)
+    }))
+    .filter((categoryDef) => categoryDef.products.length > 0);
   const filteredProducts = useMemo(
     () =>
       products.filter((product) => {
@@ -78,93 +167,105 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
     return product ? sum + product.price * item.quantity : sum;
   }, 0);
 
+  function persistCart(nextCart) {
+    setCart(nextCart);
+    localStorage.setItem("cart", JSON.stringify(nextCart));
+  }
+
   function toggleWishlist(productId) {
-    setWishlist((current) =>
-      current.includes(productId)
-        ? current.filter((entry) => entry !== productId)
-        : [...current, productId]
-    );
+    const nextWishlist =
+      wishlist.includes(productId)
+        ? wishlist.filter((entry) => entry !== productId)
+        : [...wishlist, productId];
+
+    setWishlist(nextWishlist);
+    localStorage.setItem("wishlist", JSON.stringify(nextWishlist));
   }
 
   function addToCart(productId) {
-    setCart((current) => {
-      const existing = current.find((item) => item.productId === productId);
-      if (existing) {
-        return current.map((item) =>
+    const existing = cart.find((item) => item.productId === productId);
+    const nextCart = existing
+      ? cart.map((item) =>
           item.productId === productId
             ? { ...item, quantity: item.quantity + 1 }
             : item
-        );
-      }
-      return [...current, { productId, quantity: 1 }];
-    });
+        )
+      : [...cart, { productId, quantity: 1 }];
+
+    persistCart(nextCart);
     setActivePanel("cart");
   }
 
   function updateCart(productId, direction) {
-    setCart((current) =>
-      current
-        .map((item) =>
-          item.productId !== productId
-            ? item
-            : {
-                ...item,
-                quantity:
-                  direction === "increase" ? item.quantity + 1 : item.quantity - 1
-              }
-        )
-        .filter((item) => item.quantity > 0)
-    );
+    const nextCart = cart
+      .map((item) =>
+        item.productId !== productId
+          ? item
+          : {
+              ...item,
+              quantity:
+                direction === "increase" ? item.quantity + 1 : item.quantity - 1
+            }
+      )
+      .filter((item) => item.quantity > 0);
+
+    persistCart(nextCart);
   }
 
-  function submitOrder(event) {
+  async function submitOrder(event) {
     event.preventDefault();
+    if (isSubmittingOrder) {
+      return;
+    }
+
     if (cart.length === 0) {
       setMessage("Add a product to the cart before creating an order.");
       return;
     }
     const formData = new FormData(event.currentTarget);
     const order = {
-      reference: `SSO-${Date.now().toString().slice(-6)}`,
       name: formData.get("customerName"),
       phone: formData.get("customerPhone"),
+      email: "",
       method: formData.get("contactMethod"),
-      items: cart,
-      subtotal: cartSubtotal,
-      createdAt: new Date().toLocaleString("en-IN")
+      items: cart.map((item) => {
+        const product = products.find((entry) => entry.id === item.productId);
+        return {
+          productId: item.productId,
+          name: product?.name || item.productId,
+          quantity: item.quantity
+        };
+      }),
+      subtotal: cartSubtotal
     };
-    setOrders((current) => [...current, order]);
-    setCart([]);
-    setMessage(`Order ${order.reference} created for store follow-up.`);
-    event.currentTarget.reset();
-  }
 
-  function addProduct(event) {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const name = String(formData.get("name"));
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-    setProducts((current) => [
-      ...current,
-      {
-        id: `${slug}-${Date.now()}`,
-        slug,
-        name,
-        category: String(formData.get("category")),
-        brand: String(formData.get("brand")),
-        type: String(formData.get("type")),
-        badge: String(formData.get("badge")),
-        description: String(formData.get("description")),
-        image: String(formData.get("image")),
-        price: Number(formData.get("price")),
-        oldPrice: Number(formData.get("oldPrice")),
-        featured: current.length + 1,
-        inventory: "In stock",
-        features: ["Store-ready", "Editable in source", "Local catalog entry"]
+    try {
+      setIsSubmittingOrder(true);
+      setMessage("");
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(order)
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        setMessage(payload.error || "Could not create the order.");
+        return;
       }
-    ]);
-    setMessage(`${name} added to the catalog.`);
-    event.currentTarget.reset();
+
+      const payload = await response.json();
+      const nextOrders = [...orders, payload.order];
+      setOrders(nextOrders);
+      localStorage.setItem("orders", JSON.stringify(nextOrders));
+      persistCart([]);
+      setMessage(`Order ${payload.order.reference} created for store follow-up.`);
+      event.currentTarget.reset();
+    } catch {
+      setMessage("Could not create the order.");
+    } finally {
+      setIsSubmittingOrder(false);
+    }
   }
 
   return (
@@ -172,7 +273,7 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
       <header className="site-header" id="home">
         <div className="top-strip">
           <div className="container top-strip-inner">
-            <p>Premium eyewear storefront inspired by modern optical retail catalog structure.</p>
+            <p>{siteConfig.ownerName} | {siteConfig.storePhone}</p>
             <Link href="/admin">Open admin dashboard</Link>
           </div>
         </div>
@@ -180,12 +281,22 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
           <a href="#home" className="brand">
             <span className="brand-mark">SS</span>
             <span>
-              <strong>{siteConfig.appName}</strong>
-              <small>Borivali, Mumbai</small>
+              <strong className="brand-name-script">{siteConfig.appName}</strong>
+              <small>{siteConfig.storeTagline}</small>
             </span>
           </a>
+          <button
+            className="menu-toggle"
+            type="button"
+            onClick={() => setMenuOpen((current) => !current)}
+            aria-expanded={menuOpen}
+            aria-controls="site-nav-shell"
+          >
+            Menu
+          </button>
+          <div className={`nav-shell${menuOpen ? " active" : ""}`} id="site-nav-shell">
           <nav className="site-nav">
-            <a href="#shop">Shop</a>
+            <Link href="/shop">Shop</Link>
             <a href="#offers">Offers</a>
             <Link href="/cart">Cart</Link>
             <Link href="/orders">Orders</Link>
@@ -202,6 +313,7 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
               Cart<span className="header-count">{cartCount}</span>
             </button>
           </div>
+          </div>
         </div>
       </header>
 
@@ -210,18 +322,25 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
           <div className="container hero-grid">
             <div className="hero-copy">
               <p className="eyebrow">Modern optical commerce</p>
-              <h1>Discover branded eyewear, contact lenses, readers, and kids optical picks.</h1>
+              <h1>{siteConfig.storeTagline} and {siteConfig.secondaryTagline}.</h1>
               <p className="hero-text">
-                The storefront now leans closer to a premium optical catalog, with broader
-                categories, better branded assortment, and clearer customer paths from browsing to order creation.
+                This storefront now uses the actual shop identity, customer details,
+                and a cleaner structure for local eyewear browsing and order intake.
               </p>
               <div className="hero-actions">
-                <a href="#shop" className="primary-button">Browse Collection</a>
+                <Link href="/shop" className="primary-button">Browse Collection</Link>
                 <Link href="/cart" className="secondary-button">Checkout</Link>
               </div>
               <div className="trust-row">
                 {serviceHighlights.slice(0, 3).map((item) => (
                   <span key={item}>{item}</span>
+                ))}
+              </div>
+              <div className="trust-badge-row">
+                {trustBadges.map((badge) => (
+                  <div key={badge} className="trust-badge">
+                    <Image src={badge} alt="Store trust badge" width={88} height={88} />
+                  </div>
                 ))}
               </div>
               <div className="hero-metrics">
@@ -231,6 +350,15 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
               </div>
             </div>
             <div className="hero-panels">
+              <article className="hero-card card-image-panel">
+                <Image
+                  src={siteConfig.brandCardImage}
+                  alt={`${siteConfig.appName} shop card`}
+                  width={640}
+                  height={360}
+                  priority
+                />
+              </article>
               <article className="hero-card strong"><p className="card-kicker">Premium assortment</p><h2>Sunglasses, eyeglasses, contact lenses, readers, and kids frames.</h2><p>The catalog feels much closer to a full optical destination now.</p></article>
               <article className="hero-card accent"><p className="card-kicker">Store operations</p><h2>Brand-led catalog plus admin controls for orders and inventory.</h2><p>This gives us a stronger retail foundation before real backend integration.</p></article>
             </div>
@@ -240,10 +368,11 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
         <section className="offers-section">
           <div className="container">
             <div className="category-strip">
-              {categories.slice(1).map((item) => (
-                <article key={item} className="mini-card">
-                  <strong>{item}</strong>
-                  <span>Curated optical range</span>
+              {categoryShowcase.map((categoryDef) => (
+                <article key={categoryDef.id} className="mini-card image-card">
+                  <Image src={categoryDef.image} alt={categoryDef.name} width={240} height={160} />
+                  <strong>{categoryDef.name}</strong>
+                  <span>{categoryDef.description}</span>
                 </article>
               ))}
             </div>
@@ -297,12 +426,33 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
         <section className="offers-section">
           <div className="container">
             <div className="section-heading split">
+              <div><p className="eyebrow">Brand spotlight</p><h2>Editorial image blocks for premium eyewear stories.</h2></div>
+              <p className="section-text">These help the homepage feel merchandised, not just filtered.</p>
+            </div>
+            <div className="showcase-grid">
+              {brandSpotlights.map(([image, title, copy]) => (
+                <article key={title} className="showcase-card spotlight-card">
+                  <Image src={image} alt={title} width={640} height={420} />
+                  <div className="showcase-copy">
+                    <p className="eyebrow">{title}</p>
+                    <h3>{copy}</h3>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="offers-section">
+          <div className="container">
+            <div className="section-heading split">
               <div><p className="eyebrow">Editors' picks</p><h2>Merchandised stories for premium optical shopping.</h2></div>
               <p className="section-text">A stronger retail homepage needs guided browsing, not just a filterable grid.</p>
             </div>
             <div className="editorial-grid">
               {editorialPicks.map((product) => (
                 <article key={product.id} className="editorial-card">
+                  <Image src={product.image} alt={product.name} width={560} height={360} />
                   <p className="eyebrow">{product.brand}</p>
                   <h3>{product.name}</h3>
                   <p>{product.description}</p>
@@ -363,26 +513,99 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
           <div className="container contact-grid">
             <article className="contact-card">
               <p className="eyebrow">Store details</p>
-              <h2>{siteConfig.appName} in Borivali</h2>
+              <h2 className="brand-name-script">{siteConfig.appName}</h2>
               <ul className="contact-list">
+                <li><strong>Owner</strong><span>{siteConfig.ownerName}</span></li>
                 <li><strong>Phone / WhatsApp</strong><span>{siteConfig.storePhone}</span></li>
-                <li><strong>Hours</strong><span>Mon-Sat 10:00 AM - 8:30 PM</span></li>
+                <li><strong>Services</strong><span>{siteConfig.storeTagline} | {siteConfig.secondaryTagline}</span></li>
+                <li><strong>Address</strong><span>{siteConfig.storeAddress}</span></li>
               </ul>
               <div className="service-list">
                 {serviceHighlights.map((item) => (
                   <span key={item} className="service-pill">{item}</span>
                 ))}
               </div>
+              <div className="contact-card-preview">
+                <Image
+                  src={siteConfig.brandCardImage}
+                  alt={`${siteConfig.appName} card`}
+                  width={520}
+                  height={280}
+                />
+              </div>
             </article>
             <form className="inquiry-form" onSubmit={submitOrder}>
               <p className="eyebrow">Checkout flow</p>
               <h2>Create an order from the cart.</h2>
-              <label><span>Full name</span><input type="text" name="customerName" required /></label>
-              <label><span>Phone number</span><input type="tel" name="customerPhone" required /></label>
+              <label><span>Full name</span><input type="text" name="customerName" maxLength="120" required /></label>
+              <label><span>Phone number</span><input type="tel" name="customerPhone" maxLength="32" required /></label>
               <label><span>Contact method</span><select name="contactMethod"><option>WhatsApp</option><option>Phone</option><option>Email</option></select></label>
-              <button className="primary-button full-width" type="submit">Create Order</button>
+              <button className="primary-button full-width" type="submit" disabled={isSubmittingOrder}>
+                {isSubmittingOrder ? "Creating order..." : "Create Order"}
+              </button>
               {message ? <p className="form-response">{message}</p> : null}
             </form>
+          </div>
+        </section>
+
+        <section className="offers-section">
+          <div className="container stack-layout">
+            <div className="section-heading split">
+              <div><p className="eyebrow">Catalog categories</p><h2>Structured product worlds built from the image set you shared.</h2></div>
+              <p className="section-text">Each category now gets its own visual story and curated products instead of blending into one giant catalog.</p>
+            </div>
+
+            {categoryShowcase.map((categoryDef) => (
+              <article key={categoryDef.id} className="category-feature">
+                <div className="category-feature-hero">
+                  <div className="category-feature-copy">
+                    <p className="eyebrow">{categoryDef.name}</p>
+                    <h3>{categoryDef.title}</h3>
+                    <p>{categoryDef.description}</p>
+                    <Link href={`/shop`} className="ghost-button">
+                      Browse {categoryDef.name}
+                    </Link>
+                  </div>
+                  <div className="category-feature-media">
+                    <Image src={categoryDef.image} alt={categoryDef.name} width={520} height={320} />
+                    <Image src={categoryDef.accentImage} alt={`${categoryDef.name} accent`} width={260} height={220} />
+                  </div>
+                </div>
+
+                <div className="category-product-strip">
+                  {categoryDef.products.map((product) => (
+                    <Link key={product.id} href={`/products/${product.slug}`} className="category-product-card">
+                      <Image src={product.image} alt={product.name} width={220} height={180} />
+                      <strong>{product.name}</strong>
+                      <span>{product.brand}</span>
+                    </Link>
+                  ))}
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="offers-section">
+          <div className="container">
+            <div className="section-heading split">
+              <div><p className="eyebrow">Retail services</p><h2>More than a catalog, closer to a full optical retail experience.</h2></div>
+              <p className="section-text">Helpful service pathways make the storefront feel more complete and credible.</p>
+            </div>
+            <div className="service-card-grid">
+              {serviceCards.map(([image, title, copy]) => (
+                <article key={title} className="service-card">
+                  <Image src={image} alt={title} width={520} height={320} />
+                  <div className="service-card-copy">
+                    <p className="eyebrow">{title}</p>
+                    <h3>{copy}</h3>
+                    <Link href="/shop" className="ghost-button">
+                      Explore catalog
+                    </Link>
+                  </div>
+                </article>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -397,25 +620,17 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
                 </article>
               ))}
             </HistoryPanel>
-            <HistoryPanel title="Local catalog manager" empty="">
-              <form className="admin-form" onSubmit={addProduct}>
-                <label><span>Product name</span><input type="text" name="name" required /></label>
-                <div className="two-col">
-                  <label><span>Category</span><input type="text" name="category" placeholder="Frames" required /></label>
-                  <label><span>Type</span><input type="text" name="type" placeholder="Acetate" required /></label>
-                </div>
-                <div className="two-col">
-                  <label><span>Brand</span><input type="text" name="brand" placeholder="Sai Select" required /></label>
-                  <label><span>Badge</span><input type="text" name="badge" placeholder="New Arrival" required /></label>
-                </div>
-                <div className="two-col">
-                  <label><span>Price</span><input type="number" name="price" min="1" required /></label>
-                  <label><span>Old price</span><input type="number" name="oldPrice" min="1" required /></label>
-                </div>
-                <label><span>Description</span><textarea name="description" rows="3" required /></label>
-                <label><span>Image path</span><input type="text" name="image" defaultValue="/assets/images/products/1.jpg" required /></label>
-                <button className="primary-button full-width" type="submit">Add Product</button>
-              </form>
+            <HistoryPanel title="Store operations" empty="">
+              <article className="history-card">
+                <strong>Admin access required</strong>
+                <p>
+                  Product creation and inventory changes now live in the
+                  authenticated admin dashboard.
+                </p>
+                <Link href="/admin" className="primary-button">
+                  Open admin dashboard
+                </Link>
+              </article>
             </HistoryPanel>
           </div>
         </section>
@@ -423,8 +638,8 @@ export function StorefrontApp({ initialProducts, siteConfig }) {
 
       <footer className="site-footer">
         <div className="container footer-grid">
-          <div><a href="#home" className="brand footer-brand"><span className="brand-mark">SS</span><span><strong>{siteConfig.appName}</strong><small>Next.js storefront foundation</small></span></a></div>
-          <div><h3>Customer</h3><ul><li><a href="#shop">Browse products</a></li><li><Link href="/orders">Recent orders</Link></li></ul></div>
+          <div><a href="#home" className="brand footer-brand"><span className="brand-mark">SS</span><span><strong className="brand-name-script">{siteConfig.appName}</strong><small>{siteConfig.storeAddress}</small></span></a></div>
+          <div><h3>Customer</h3><ul><li><Link href="/shop">Browse products</Link></li><li><Link href="/orders">Recent orders</Link></li></ul></div>
           <div><h3>Operations</h3><ul><li><Link href="/cart">Checkout</Link></li><li><Link href="/orders">Orders page</Link></li><li><Link href="/api/health">API health</Link></li></ul></div>
         </div>
       </footer>

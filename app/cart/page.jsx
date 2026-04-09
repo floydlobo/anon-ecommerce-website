@@ -1,23 +1,35 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { products as seedProducts, syncCatalog } from "../../lib/store-data";
 
 export default function CartPage() {
+  const router = useRouter();
   const [catalog, setCatalog] = useState([]);
   const [cart, setCart] = useState([]);
   const [message, setMessage] = useState("");
+  const [storageReady, setStorageReady] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     try {
-      setCatalog(JSON.parse(localStorage.getItem("catalog") || "[]"));
+      const savedCatalog = JSON.parse(localStorage.getItem("catalog") || "null");
+      setCatalog(syncCatalog(savedCatalog || seedProducts));
       setCart(JSON.parse(localStorage.getItem("cart") || "[]"));
-    } catch {}
+    } catch {
+      setCatalog(seedProducts);
+    }
+    setStorageReady(true);
   }, []);
 
   useEffect(() => {
-    localStorage.setItem("cart", JSON.stringify(cart));
-  }, [cart]);
+    if (storageReady) {
+      localStorage.setItem("cart", JSON.stringify(cart));
+    }
+  }, [cart, storageReady]);
 
   const lineItems = useMemo(
     () =>
@@ -51,8 +63,11 @@ export default function CartPage() {
     );
   }
 
-  function submitOrder(event) {
+  async function submitOrder(event) {
     event.preventDefault();
+    if (isSubmitting) {
+      return;
+    }
 
     if (lineItems.length === 0) {
       setMessage("Your cart is empty.");
@@ -61,15 +76,11 @@ export default function CartPage() {
 
     const formData = new FormData(event.currentTarget);
     const order = {
-      reference: `SSO-${Date.now().toString().slice(-6)}`,
-      name: String(formData.get("customerName")),
-      phone: String(formData.get("customerPhone")),
-      email: String(formData.get("customerEmail")),
-      method: String(formData.get("contactMethod")),
+      name: String(formData.get("customerName") || ""),
+      phone: String(formData.get("customerPhone") || ""),
+      email: String(formData.get("customerEmail") || ""),
+      method: String(formData.get("contactMethod") || "WhatsApp"),
       subtotal,
-      status: "Pending review",
-      paymentStatus: "Awaiting confirmation",
-      createdAt: new Date().toLocaleString("en-IN"),
       items: lineItems.map((item) => ({
         productId: item.id,
         name: item.name,
@@ -78,14 +89,32 @@ export default function CartPage() {
     };
 
     try {
+      setIsSubmitting(true);
+      setMessage("");
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(order)
+      });
+
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        setMessage(payload.error || "Could not save the order.");
+        return;
+      }
+
+      const payload = await response.json();
       const currentOrders = JSON.parse(localStorage.getItem("orders") || "[]");
-      localStorage.setItem("orders", JSON.stringify([...currentOrders, order]));
+      localStorage.setItem("orders", JSON.stringify([...currentOrders, payload.order]));
       localStorage.setItem("cart", JSON.stringify([]));
       setCart([]);
-      setMessage(`Order ${order.reference} created successfully.`);
+      setMessage(`Order ${payload.order.reference} created successfully.`);
       event.currentTarget.reset();
+      router.push(`/orders/${payload.order.reference}`);
     } catch {
-      setMessage("Could not save the order locally.");
+      setMessage("Could not save the order.");
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -119,13 +148,20 @@ export default function CartPage() {
               ) : (
                 lineItems.map((item) => (
                   <article key={item.id} className="panel-item">
-                    <div className="history-card-head">
-                      <strong>{item.name}</strong>
-                      <small>{formatPrice(item.price)}</small>
+                    <div className="cart-line-item">
+                      <div className="cart-line-media">
+                        <Image src={item.image} alt={item.name} width={120} height={120} />
+                      </div>
+                      <div className="cart-line-copy">
+                        <div className="history-card-head">
+                          <strong>{item.name}</strong>
+                          <small>{formatPrice(item.price)}</small>
+                        </div>
+                        <p>
+                          {item.category} | {item.brand}
+                        </p>
+                      </div>
                     </div>
-                    <p>
-                      {item.category} | {item.brand}
-                    </p>
                     <div className="panel-item-actions">
                       <button
                         className="qty-button"
@@ -154,15 +190,15 @@ export default function CartPage() {
             <form className="inquiry-form compact-form" onSubmit={submitOrder}>
               <label>
                 <span>Full name</span>
-                <input type="text" name="customerName" required />
+                <input type="text" name="customerName" maxLength="120" required />
               </label>
               <label>
                 <span>Phone number</span>
-                <input type="tel" name="customerPhone" required />
+                <input type="tel" name="customerPhone" maxLength="32" required />
               </label>
               <label>
                 <span>Email address</span>
-                <input type="email" name="customerEmail" required />
+                <input type="email" name="customerEmail" maxLength="160" required />
               </label>
               <label>
                 <span>Contact method</span>
@@ -176,8 +212,8 @@ export default function CartPage() {
                 <span>Subtotal</span>
                 <strong>{formatPrice(subtotal)}</strong>
               </div>
-              <button className="primary-button full-width" type="submit">
-                Create order
+              <button className="primary-button full-width" type="submit" disabled={isSubmitting}>
+                {isSubmitting ? "Creating order..." : "Create order"}
               </button>
               {message ? <p className="form-response">{message}</p> : null}
             </form>

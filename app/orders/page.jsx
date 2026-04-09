@@ -5,11 +5,25 @@ import { useEffect, useState } from "react";
 
 export default function OrdersPage() {
   const [orders, setOrders] = useState([]);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    try {
-      setOrders(JSON.parse(localStorage.getItem("orders") || "[]"));
-    } catch {}
+    async function loadOrders() {
+      try {
+        const response = await fetch("/api/orders", { cache: "no-store" });
+
+        if (!response.ok) {
+          throw new Error("Could not load orders.");
+        }
+
+        const payload = await response.json();
+        setOrders(payload.orders || []);
+      } catch {
+        setError("Could not load orders.");
+      }
+    }
+
+    loadOrders();
   }, []);
 
   return (
@@ -32,6 +46,7 @@ export default function OrdersPage() {
 
         <section className="history-panel">
           <div className="history-list">
+            {error ? <p className="form-response">{error}</p> : null}
             {orders.length === 0 ? (
               <div className="empty-state">
                 <h3>No orders yet.</h3>
@@ -60,6 +75,11 @@ export default function OrdersPage() {
                       {order.paymentStatus || "Awaiting confirmation"} |{" "}
                       {formatPrice(order.subtotal)}
                     </small>
+                    <div className="toolbar-actions">
+                      <Link href={`/orders/${order.reference}`} className="ghost-button">
+                        Open confirmation
+                      </Link>
+                    </div>
                   </article>
                 ))
             )}
